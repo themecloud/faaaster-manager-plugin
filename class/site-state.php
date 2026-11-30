@@ -8,7 +8,7 @@ class SiteState
 {
     private static $site_state = array();
 
-    public function get_site_full_state($active_plugins)
+    public function get_site_full_state($active_plugins, $fresh = false)
     {
         // Set error reporting to suppress notices and warnings
         $error_reporting = error_reporting();
@@ -24,18 +24,10 @@ class SiteState
             if (! function_exists('get_plugins') || ! function_exists('get_mu_plugins')) {
                 require_once ABSPATH . 'wp-admin/includes/plugin.php';
             }
-            // Delete the transients that store update information
-            delete_site_transient('update_core');
-            delete_site_transient('update_plugins');
-            delete_site_transient('update_themes');
-
             // Include the file that contains the function to check for updates
             require_once(ABSPATH . 'wp-admin/includes/update.php');
 
-            // Trigger WordPress to check for updates
-            wp_version_check();
-            wp_update_plugins();
-            wp_update_themes();
+            self::refresh_update_caches($fresh);
 
             // A check that did not reach WordPress.org leaves its transient
             // without an answer, which reads below as "no update": say so, so
@@ -46,12 +38,14 @@ class SiteState
                 'themes'  => self::update_check_state(get_site_transient('update_themes'), 'checked'),
             );
 
+            $plugins_state      = array();
+            $themes_state       = array();
             $wp_plugins         = get_plugins();
             $plugin_update_data = get_site_transient('update_plugins')->response ?? [];
             foreach ($wp_plugins as $name => $plugin) {
 
                 $slug  = explode('/', $name);
-                $update_version = array_key_exists($name, $plugin_update_data) ? $plugin_update_data[$name]->new_version : '';
+                $update_version = array_key_exists($name, $plugin_update_data) ? self::offered_version($plugin_update_data[$name]) : '';
                 $active = in_array($name, $active_plugins, true) ? "1" : "0";
                 $state = new ProductState($slug[0], $slug[0], $plugin['Name'], "", 'plugin', $plugin['Version'], $update_version, 1, $active);
                 $plugins_state[] = $state->get_wp_info();
@@ -64,7 +58,7 @@ class SiteState
             $theme_update_data = get_site_transient('update_themes')->response ?? [];
             foreach ($wp_themes as $theme) {
                 $stylesheet = $theme->get_stylesheet();
-                $update_version = array_key_exists($stylesheet, $theme_update_data) ? $theme_update_data[$stylesheet]['new_version'] : '';
+                $update_version = array_key_exists($stylesheet, $theme_update_data) ? self::offered_version($theme_update_data[$stylesheet]) : '';
                 $active = $stylesheet === $active_stylesheet ? "1" : "0";
                 $state = new ProductState($stylesheet, $stylesheet, $theme['Name'], "", 'theme', $theme->get('Version'), $update_version, 1, $active);
                 // $state->set_active($slug);
@@ -78,19 +72,57 @@ class SiteState
                 'themes'        => $themes_state,
                 'update_checks' => $update_checks
             );
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             // Restore error reporting
             error_reporting($error_reporting);
             ob_end_clean();
-            return array(
-                'site_info' => self::get_site_info(),
-                'plugins'   => [],
-                'themes'    => []
-            );
+            // a failure, never an empty inventory: read as « no plugin, no
+            // update », it would wipe what the platform knows of the site;
+            // the platform reads it another way (WP-CLI)
+            throw $e;
         }
         // Restore error reporting
         error_reporting($error_reporting);
         ob_end_clean();
+    }
+
+    /**
+     * The update caches as every WordPress admin page keeps them (admin_init):
+     * asked again only once they are 12 h old, the core also on a new
+     * version; an update refreshes them itself (upgrader_process_complete).
+     * Deleted and asked again on every call, a dashboard view or a sync asked
+     * WordPress.org and every publisher each time and rewrote the site's
+     * caches (30/11/2026). Not wp_update_plugins(): Elementor Pro notes the
+     * version it offers as the one checked, so it would ask again at every
+     * call. $fresh: asked now, whatever their age.
+     */
+    public static function refresh_update_caches($fresh)
+    {
+        if ($fresh) {
+            delete_site_transient('update_core');
+            delete_site_transient('update_plugins');
+            delete_site_transient('update_themes');
+            wp_version_check();
+            wp_update_plugins();
+            wp_update_themes();
+            return;
+        }
+        _maybe_update_core();
+        _maybe_update_plugins();
+        _maybe_update_themes();
+    }
+
+    /** the version an update offers, whatever shape its publisher gave it
+     *  (WordPress.org: an object for a plugin, an array for a theme) */
+    public static function offered_version($update)
+    {
+        if (is_object($update)) {
+            return isset($update->new_version) ? (string) $update->new_version : '';
+        }
+        if (is_array($update)) {
+            return isset($update['new_version']) ? (string) $update['new_version'] : '';
+        }
+        return '';
     }
 
     /**

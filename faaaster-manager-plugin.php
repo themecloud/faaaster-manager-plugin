@@ -4,7 +4,7 @@
  * Plugin Name: Faaaster Manager
  * Plugin URI: https://faaaster.io
  * Description: This plugin is ideal to effortlessly manage your website.
- * Version: 0.16.3
+ * Version: 0.16.4
  * Author: Faaaster
  * Author URI: https://faaaster.io
  * License: GPLv2 or later
@@ -55,24 +55,33 @@ if (defined('APP_ID') && defined('BRANCH') && defined('WP_API_KEY')) {
 if (strpos($_SERVER['REQUEST_URI'], 'hostmanager') !== false) {
     require_once ABSPATH . 'wp-load.php';
 
+    $faaaster_site_state = strpos($_SERVER['REQUEST_URI'], 'site_state') !== false;
+
     // Store real values before filtering (only needed for site_state endpoint)
-    if (strpos($_SERVER['REQUEST_URI'], 'site_state') !== false) {
+    if ($faaaster_site_state) {
         $active_plugins = (array) get_option('active_plugins', []);
         $current_stylesheet = get_option('stylesheet');
     }
 
-    // Skip all plugins for hostmanager requests to prevent fatal errors
-    add_filter('option_active_plugins', 'skipplugins_plugins_filter');
-    function skipplugins_plugins_filter($plugins)
-    {
-        return [];
-    }
+    // site_state lists the updates the way the WordPress admin does: with
+    // the plugins and the theme loaded, so that a publisher's updater (ACF
+    // PRO, Elementor Pro, a premium theme…) adds its own. Without them, the
+    // Faaaster dashboard never showed a premium update (30/11/2026). `safe=1`
+    // keeps the read without them, for a site a plugin breaks.
+    if (!$faaaster_site_state || !empty($_GET['safe'])) {
+        // Skip all plugins for hostmanager requests to prevent fatal errors
+        add_filter('option_active_plugins', 'skipplugins_plugins_filter');
+        function skipplugins_plugins_filter($plugins)
+        {
+            return [];
+        }
 
-    // Skip theme loading to prevent theme-related fatal errors
-    // Theme info is still available via filesystem scanning (wp_get_themes)
-    // and active theme is determined from $current_stylesheet global
-    add_filter('stylesheet', '__return_empty_string');
-    add_filter('template', '__return_empty_string');
+        // Skip theme loading to prevent theme-related fatal errors
+        // Theme info is still available via filesystem scanning (wp_get_themes)
+        // and active theme is determined from $current_stylesheet global
+        add_filter('stylesheet', '__return_empty_string');
+        add_filter('template', '__return_empty_string');
+    }
 }
 
 function faaaster_disable_filters_for_manager_plugin($response)
@@ -219,13 +228,15 @@ function faaaster_manager_clear_all_cache()
 }
 
 // Get site info
-function faaaster_get_site_state()
+function faaaster_get_site_state($request = null)
 {
     global $active_plugins;
     global $siteState;
+    // fresh=1: the platform wants WordPress.org and the publishers asked now
+    $fresh = $request instanceof WP_REST_Request && !empty($request->get_param('fresh'));
     $data = array(
         "code" => "ok",
-        "data" => $siteState->get_site_full_state($active_plugins)
+        "data" => $siteState->get_site_full_state($active_plugins, $fresh)
     );
 
     return new WP_REST_Response($data, 200);
