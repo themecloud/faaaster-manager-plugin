@@ -11,6 +11,7 @@ class ProductState
     public $type; //@type string ['plugin', 'theme','addon']
     public $version; //@type string
     public $update; //@type string
+    public $update_requires = null; //@type array|null {php?: string, wp?: string}
     public $installed; //@type int [0,1]
     public $active; //@type int [0,1]
     public $network_active; //@type int [0,1]
@@ -164,7 +165,10 @@ class ProductState
             'title'   => $this->title,
             'version' => $this->version,
             'active'  => $this->active ? 1 : 0,
-            'update'  => $this->update
+            'update'  => $this->update,
+            // what the site lacks to install the offered update, null when it
+            // can (SiteState::unmet_requirements)
+            'update_requires' => $this->update_requires
         );
     }
 }

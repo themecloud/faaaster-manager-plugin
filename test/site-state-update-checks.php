@@ -64,6 +64,25 @@ $check('theme offer (array)', SiteState::offered_version(array('new_version' => 
 $check('offer without version', SiteState::offered_version((object) array()), '');
 $check('no offer', SiteState::offered_version(null), '');
 
+// What the site lacks to install an offer, as the WordPress admin reads it:
+// a PHP 7.4 site under WordPress 6.8.13 (30/11/2026).
+$php_ok = function ($required) { return version_compare('7.4.33', $required, '>='); };
+$wp_ok = function ($required) { return version_compare('6.8.13', $required, '>='); };
+$json = function ($value) { return json_encode($value); };
+$check('needs a newer PHP (WordPress.org object)', $json(SiteState::unmet_requirements((object) array('new_version' => '2.3.2', 'requires' => '6.0', 'requires_php' => '8.0'), $php_ok, $wp_ok)), '{"php":"8.0"}');
+$check('needs a newer WordPress', $json(SiteState::unmet_requirements((object) array('new_version' => '11.3.1', 'requires' => '6.9', 'requires_php' => '7.4'), $php_ok, $wp_ok)), '{"wp":"6.9"}');
+$check('needs both', $json(SiteState::unmet_requirements((object) array('requires' => '7.0', 'requires_php' => '8.1'), $php_ok, $wp_ok)), '{"php":"8.1","wp":"7.0"}');
+$check('requirements met', $json(SiteState::unmet_requirements((object) array('requires' => '5.9', 'requires_php' => '7.4'), $php_ok, $wp_ok)), 'null');
+$check('a theme offer (array)', $json(SiteState::unmet_requirements(array('new_version' => '3.3', 'requires' => '6.9', 'requires_php' => '7.2'), $php_ok, $wp_ok)), '{"wp":"6.9"}');
+$check('no requirement stated (a publisher updater)', $json(SiteState::unmet_requirements((object) array('new_version' => '2.90'), $php_ok, $wp_ok)), 'null');
+$check('WordPress.org « false » is no requirement', $json(SiteState::unmet_requirements((object) array('requires' => false, 'requires_php' => false), $php_ok, $wp_ok)), 'null');
+$check('a requirement that is no version is ignored', $json(SiteState::unmet_requirements((object) array('requires_php' => '<script>'), $php_ok, $wp_ok)), 'null');
+$check('no offer', $json(SiteState::unmet_requirements(null, $php_ok, $wp_ok)), 'null');
+$product = new ProductState('worker', 'worker', 'ManageWP Worker', '', 'plugin', '4.9.38', '4.9.39', 1, 1);
+$check('an offer without requirement says null', $json($product->get_wp_info()['update_requires']), 'null');
+$product->update_requires = array('php' => '8.1');
+$check('the requirement reaches site_state', $json($product->get_wp_info()['update_requires']), '{"php":"8.1"}');
+
 // site_state runs with the plugins and the theme (the publishers' updaters);
 // every other hostmanager route, and site_state with safe=1, without them
 $main = file_get_contents(__DIR__ . '/../faaaster-manager-plugin.php');

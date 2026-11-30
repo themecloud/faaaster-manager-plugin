@@ -48,6 +48,9 @@ class SiteState
                 $update_version = array_key_exists($name, $plugin_update_data) ? self::offered_version($plugin_update_data[$name]) : '';
                 $active = in_array($name, $active_plugins, true) ? "1" : "0";
                 $state = new ProductState($slug[0], $slug[0], $plugin['Name'], "", 'plugin', $plugin['Version'], $update_version, 1, $active);
+                if ($update_version !== '') {
+                    $state->update_requires = self::unmet_requirements($plugin_update_data[$name]);
+                }
                 $plugins_state[] = $state->get_wp_info();
             }
 
@@ -61,6 +64,9 @@ class SiteState
                 $update_version = array_key_exists($stylesheet, $theme_update_data) ? self::offered_version($theme_update_data[$stylesheet]) : '';
                 $active = $stylesheet === $active_stylesheet ? "1" : "0";
                 $state = new ProductState($stylesheet, $stylesheet, $theme['Name'], "", 'theme', $theme->get('Version'), $update_version, 1, $active);
+                if ($update_version !== '') {
+                    $state->update_requires = self::unmet_requirements($theme_update_data[$stylesheet]);
+                }
                 // $state->set_active($slug);
                 // $state->set_screenshot(self::get_theme_screenshot_url($slug));
                 $themes_state[] = $state->get_wp_info();
@@ -123,6 +129,39 @@ class SiteState
             return isset($update['new_version']) ? (string) $update['new_version'] : '';
         }
         return '';
+    }
+
+    /**
+     * What the site lacks to install the version an update offers, as the
+     * WordPress admin reads it: {"php": "8.1"}, {"wp": "6.9"}, both, or null
+     * when the update can install. WordPress lists such an update and refuses
+     * it (« This update requires PHP 8.1 »); listed without it, the dashboard
+     * offered four updates WordPress refuses on a PHP 7.4 site (30/11/2026).
+     * An offer that states no requirement — most publishers' updaters — can
+     * install, as for WordPress. The checks are WordPress' own; tests pass
+     * theirs.
+     */
+    public static function unmet_requirements($update, $php_ok = 'is_php_version_compatible', $wp_ok = 'is_wp_version_compatible')
+    {
+        $unmet = array();
+        $php = self::offer_requirement($update, 'requires_php');
+        if ($php !== '' && is_callable($php_ok) && ! call_user_func($php_ok, $php)) {
+            $unmet['php'] = $php;
+        }
+        $wp = self::offer_requirement($update, 'requires');
+        if ($wp !== '' && is_callable($wp_ok) && ! call_user_func($wp_ok, $wp)) {
+            $unmet['wp'] = $wp;
+        }
+        return $unmet ? $unmet : null;
+    }
+
+    /** a version an offer requires, '' when it states none or no version
+     *  (WordPress.org writes false for « no requirement ») */
+    private static function offer_requirement($update, $field)
+    {
+        $value = is_object($update) ? ($update->$field ?? '') : (is_array($update) ? ($update[$field] ?? '') : '');
+        $value = is_string($value) || is_int($value) || is_float($value) ? trim((string) $value) : '';
+        return preg_match('/^[0-9][0-9A-Za-z.\-]{0,31}$/', $value) ? $value : '';
     }
 
     /**
