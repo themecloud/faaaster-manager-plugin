@@ -4,7 +4,7 @@
  * Plugin Name: Faaaster Manager
  * Plugin URI: https://faaaster.io
  * Description: This plugin is ideal to effortlessly manage your website.
- * Version: 0.16.5
+ * Version: 0.16.6
  * Author: Faaaster
  * Author URI: https://faaaster.io
  * License: GPLv2 or later
@@ -190,7 +190,10 @@ function faaaster_manager_do_remote_get(string $url, array $args = array())
 
     //this line will be executed after 100 milliseconds
 
-    curl_close($ch);
+    // curl_close() ne fait plus rien depuis PHP 8.0 et est déprécié en 8.5
+    if (PHP_VERSION_ID < 80000) {
+        curl_close($ch);
+    }
 }
 
 /**

@@ -14,6 +14,17 @@ if (!getenv('FC_VERBOSE')) {
 
 $GLOBALS['fc_failures'] = 0;
 $GLOBALS['fc_passes'] = 0;
+// Une dépréciation émise par le code du plugin fait échouer la suite : PHP 8.5
+// en notait une à chaque appel hostmanager (SplObjectStorage::contains, 30/11/2026)
+// sans qu'aucun test ne le voie.
+$GLOBALS['fc_deprecations'] = array();
+set_error_handler(function ($errno, $message, $file, $line) {
+    if (($errno & (E_DEPRECATED | E_USER_DEPRECATED)) && strpos((string) $file, DIRECTORY_SEPARATOR . 'test' . DIRECTORY_SEPARATOR) === false) {
+        $GLOBALS['fc_deprecations'][] = "{$message} ({$file}:{$line})";
+        return true;
+    }
+    return false;
+});
 
 function fc_check($label, $actual, $expected)
 {
@@ -42,6 +53,11 @@ require_once __DIR__ . '/stubs/fakes.php';
 
 foreach (glob(__DIR__ . '/test-*.php') as $suite) {
     require $suite;
+}
+
+foreach (array_unique($GLOBALS['fc_deprecations']) as $deprecation) {
+    $GLOBALS['fc_failures']++;
+    fwrite(STDERR, "FAIL deprecated: {$deprecation}\n");
 }
 
 echo "\n{$GLOBALS['fc_passes']} OK, {$GLOBALS['fc_failures']} FAIL\n";
