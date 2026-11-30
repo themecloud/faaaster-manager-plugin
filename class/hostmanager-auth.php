@@ -59,7 +59,9 @@ class FaaasterHostmanagerAuth
         if (self::$decided === null) {
             self::$decided = new SplObjectStorage();
         }
-        if (is_object($request) && self::$decided->contains($request)) {
+        // offsetExists() et non contains(), déprécié en PHP 8.5 (une notice à
+        // chaque appel hostmanager) ; même sens depuis PHP 5.3
+        if (is_object($request) && self::$decided->offsetExists($request)) {
             return self::$decided[$request];
         }
         $problem = self::bearer_problem($request);
